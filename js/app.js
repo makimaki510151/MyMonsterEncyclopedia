@@ -260,7 +260,7 @@
     const school = currentSchool();
     document.title = school && school.name ? school.name + " - 魔法" : "魔法 - SW2.5 モンスター図鑑";
     if (!school) {
-      main.innerHTML = '<div class="empty-sheet"><h2>魔法データ</h2><p>系統ごとに呪文を登録します。モンスターのシートで系統へチェックを入れ、レベルを書くと、そのレベルまでの呪文がチャットパレットとバフパレットに分かれます。</p><button type="button" class="btn btn-primary" data-action="add-school">系統を追加</button></div>';
+      main.innerHTML = '<div class="empty-sheet"><h2>魔法データ</h2><p>系統ごとに呪文を登録します。モンスターのシートで系統へチェックを入れ、レベルを書くと、そのレベルまでの呪文がチャットパレットとバフパレットに分かれます。書き出した JSON は、ほかの人の図鑑へ読み込めます。</p><button type="button" class="btn btn-primary" data-action="add-school">系統を追加</button> <button type="button" class="btn" data-action="import">JSONを読み込む</button></div>';
       return;
     }
     const spells = school.spells.map(function (spell, index) {
@@ -283,6 +283,7 @@
       + '<div class="sheet-actions">'
       + '<button type="button" class="btn btn-primary" data-action="add-spell">呪文を追加</button>'
       + '<button type="button" class="btn" data-action="add-school">系統を追加</button>'
+      + '<button type="button" class="btn" data-action="export-magic">魔法JSONを書き出す</button>'
       + '<button type="button" class="btn btn-danger" data-action="del-school">この系統を削除</button>'
       + "</div>"
       + '<input class="name-hero" data-bind="school-name" value="' + h(school.name) + '" placeholder="真語魔法" aria-label="系統名">'
@@ -1751,9 +1752,10 @@
     main.innerHTML = '<article class="sheet" id="sheet">'
       + '<div class="sheet-actions">'
       + '<button type="button" class="btn btn-primary" data-action="add-art">練技を追加</button>'
+      + '<button type="button" class="btn" data-action="export-arts">練技JSONを書き出す</button>'
       + "</div>"
       + '<h2 class="sec-label">練技</h2>'
-      + '<p class="hint">名前と効果、ラウンドを書きます。チェックした練技は、チャットパレットへ &名前/効果/3、バフパレットへ 名前 効果 3 と入ります。ラウンドが空なら 3 です。</p>'
+      + '<p class="hint">名前と効果、ラウンドを書きます。チェックした練技は、チャットパレットへ &名前/効果/3、バフパレットへ 名前 効果 3 と入ります。ラウンドが空なら 3 です。書き出した JSON は、ほかの人の図鑑へ読み込めます。</p>'
       + '<div class="art-head"><span>Lv</span><span>名前</span><span>効果</span><span>R</span></div>'
       + (rows || '<p class="empty-sec">まだ練技がありません。</p>')
       + "</article>";
@@ -1984,7 +1986,7 @@
     if (!btn || btn.disabled) return;
     const action = btn.dataset.action;
     if (action !== "symbol") closeMenu();
-    if (busy && (action === "export" || action === "export-all" || action === "export-json" || action === "import")) {
+    if (busy && (action === "export" || action === "export-all" || action === "export-json" || action === "export-magic" || action === "export-arts" || action === "export-catalog" || action === "import")) {
       toast("処理中です");
       return;
     }
@@ -2007,6 +2009,9 @@
       return;
     }
     if (action === "export-json") return exportBook();
+    if (action === "export-magic") return exportCatalog("magic");
+    if (action === "export-arts") return exportCatalog("arts");
+    if (action === "export-catalog") return exportCatalog("both");
     if (action === "export-all") return exportAll();
     if (action === "clear-all") return clearAll();
     if (action === "preview") {
@@ -2555,6 +2560,89 @@
     return MonsterXml.normalize(raw);
   }
 
+  function catalogJson(kind) {
+    const payload = {
+      format: "sw25-bestiary-catalog",
+      version: 1,
+      kind: kind,
+      exportedAt: new Date().toISOString()
+    };
+    if (kind === "magic" || kind === "both") payload.magic = state.magic;
+    if (kind === "arts" || kind === "both") payload.arts = state.arts;
+    return payload;
+  }
+
+  function exportCatalog(kind) {
+    const magicCount = state.magic.schools.length;
+    const artsCount = state.arts.items.length;
+    if (kind === "magic" && !magicCount) {
+      toast("書き出す魔法系統がありません");
+      return;
+    }
+    if (kind === "arts" && !artsCount) {
+      toast("書き出す練技がありません");
+      return;
+    }
+    if (kind === "both" && !magicCount && !artsCount) {
+      toast("書き出す魔法系統も練技もありません");
+      return;
+    }
+    const when = stamp();
+    const labels = { magic: "魔法系統", arts: "練技", both: "魔法と練技" };
+    const name = "sw25_" + labels[kind] + "_" + when.day + "_" + when.hm + ".json";
+    downloadBytes(new TextEncoder().encode(JSON.stringify(catalogJson(kind), null, 2)), name, "application/json");
+    toast(labels[kind] + "のJSONを保存しました。ほかの図鑑の「読み込む」から共有できます");
+  }
+
+  function catalogFromJson(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if (Array.isArray(data.monsters) || Array.isArray(data.sections)) return null;
+    if (data.format && data.format !== "sw25-bestiary-catalog" && data.format !== "sw25-bestiary") return null;
+    const magic = data.magic || (Array.isArray(data.schools) ? { schools: data.schools } : null);
+    const arts = data.arts || (Array.isArray(data.items) && !magic ? { items: data.items } : null);
+    if (!magic && !arts) return null;
+    return { magic: magic, arts: arts };
+  }
+
+  function mergeById(localList, incomingList) {
+    const next = localList.slice();
+    incomingList.forEach(function (item) {
+      const index = next.findIndex(function (entry) { return entry.id === item.id; });
+      if (index >= 0) next[index] = item;
+      else next.push(item);
+    });
+    return next;
+  }
+
+  async function importCatalog(catalog) {
+    const magic = catalog.magic ? normalizeCatalog(catalog.magic) : null;
+    const arts = catalog.arts ? normalizeArts(catalog.arts) : null;
+    const magicCount = magic ? magic.schools.length : 0;
+    const artsCount = arts ? arts.items.length : 0;
+    if (!magicCount && !artsCount) throw new Error("魔法系統も練技も入っていません");
+    const hasLocal = (magic && state.magic.schools.length) || (arts && state.arts.items.length);
+    if (hasLocal && !confirm("読み込んだデータを、今ある魔法系統と練技へ追加します。同じIDは上書きします。")) return;
+    if (magic) {
+      state.magic = { schools: mergeById(state.magic.schools, magic.schools) };
+      if (!state.schoolId || !state.magic.schools.some(function (school) { return school.id === state.schoolId; })) {
+        state.schoolId = (state.magic.schools[0] || {}).id || null;
+      }
+      await dbSetMeta("magic", state.magic);
+    }
+    if (arts) {
+      state.arts = { items: mergeById(state.arts.items, arts.items) };
+      await dbSetMeta("arts", state.arts);
+    }
+    renderList();
+    if (state.page === "magic") renderMagic();
+    else if (state.page === "arts") renderArts();
+    else renderSheet();
+    const bits = [];
+    if (magic) bits.push("魔法系統 " + magicCount + "件");
+    if (arts) bits.push("練技 " + artsCount + "件");
+    toast(bits.join("、") + "を読み込みました。同じIDは上書きしています");
+  }
+
   async function exportBook() {
     if (!state.monsters.length) {
       toast("図鑑は空です");
@@ -2587,6 +2675,11 @@
     try {
       if (name.endsWith(".json") || file.type === "application/json") {
         const data = JSON.parse(await file.text());
+        const catalog = catalogFromJson(data);
+        if (catalog) {
+          await importCatalog(catalog);
+          return;
+        }
         await importBook(data);
         return;
       }

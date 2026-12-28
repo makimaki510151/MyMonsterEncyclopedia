@@ -43,6 +43,9 @@
           <summary class="btn btn-ghost">その他</summary>
           <div class="menu-pop">
             <button type="button" data-action="export-all">全モンスターをXML出力</button>
+            <button type="button" data-action="export-magic">魔法系統をJSON出力</button>
+            <button type="button" data-action="export-arts">練技をJSON出力</button>
+            <button type="button" data-action="export-catalog">魔法と練技をJSON出力</button>
             <button type="button" data-action="clear-all">図鑑を空にする</button>
           </div>
         </details>
@@ -53,7 +56,7 @@
     <aside id="list">
       <p class="count" id="count"></p>
       <div id="list-items"></div>
-      <p class="drop-hint">図鑑はこのブラウザにだけ残ります。別のブラウザや端末には移りません。バックアップは JSON の書き出しを使ってください。JSON・XML・ZIPは、この画面へドロップしても読み込めます。</p>
+      <p class="drop-hint">図鑑はこのブラウザにだけ残ります。別のブラウザや端末には移りません。バックアップは JSON の書き出しを使ってください。魔法系統と練技だけの JSON も読み込めます。JSON・XML・ZIPは、この画面へドロップしても読み込めます。</p>
     </aside>
     <main id="main"></main>
   </div>
